@@ -18,4 +18,4 @@ export const mongoAttachmentSchema = createSubSchema({
 	url: { type: SchemaTypes.String, required: true },
 });
 
-export const DB_CONNECTION_NAME = process.env.NODE_ENV === 'production' ? 'app-api' : 'app-api-dev';
+export const DB_CONNECTION_NAME = process.env.NODE_ENV === 'production' ? 'app' : 'app-dev';
