@@ -15,6 +15,7 @@ export const createSubSchema = <T>(
 
 export const mongoAttachmentSchema = createSubSchema({
 	name: { type: SchemaTypes.String, required: true },
+	size: { type: SchemaTypes.Number, required: true },
 	url: { type: SchemaTypes.String, required: true },
 });
 

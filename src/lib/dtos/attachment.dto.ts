@@ -16,7 +16,16 @@ export const attachmentCreateSchema = z.object({
 		.describe('Original filename with extension (e.g., document.pdf, report.docx, sheet.xlsx, image.jpg)'),
 });
 
-const existingUrlSchema = z.url({ protocol: /^https$/ }).describe('Existing URL');
+/** A stored attachment, as kept in `mongoAttachmentSchema`. */
+export const attachmentSchema = z
+	.object({
+		name: z.string().describe('Original filename'),
+		size: z.number().int().nonnegative().describe('Stored file size in bytes (after image re-encoding)'),
+		url: z.string().describe('Public URL, with a `?v=` upload timestamp'),
+	})
+	.meta({ id: 'Attachment' });
+
+const existingUrlSchema = z.url({ protocol: /^https$/ }).describe('URL of an attachment that is already stored');
 
 export const attachmentUpdateSchema = attachmentCreateSchema.or(existingUrlSchema);
 

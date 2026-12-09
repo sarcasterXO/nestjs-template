@@ -11,9 +11,11 @@ import { s3KeyToPublicPath, s3UrlToKey, withAttachmentUrlVersion } from './s3-ur
 import { convertImageType } from '../util/Image';
 import { IMAGE_EXTENSIONS, S3CommonUploadRegex } from '../util/Regex';
 
-import type { attachmentUpdateSchema } from '../dtos/attachment.dto';
+import type { attachmentCreateSchema, attachmentSchema, attachmentUpdateSchema } from '../dtos/attachment.dto';
 import type { z } from 'zod';
 
+export type Attachment = z.infer<typeof attachmentSchema>;
+export type AttachmentUpload = z.infer<typeof attachmentCreateSchema>;
 export type AttachmentInput = z.infer<typeof attachmentUpdateSchema>;
 
 const MAX_ATTACHMENT_BASENAME_LENGTH = 30;
@@ -95,7 +97,11 @@ export class S3BaseService {
 			}),
 		);
 
-		return { key: fullKey, url: withAttachmentUrlVersion(this.buildPublicS3Url(fullKey), Date.now()) };
+		return {
+			key: fullKey,
+			size: body.length,
+			url: withAttachmentUrlVersion(this.buildPublicS3Url(fullKey), Date.now()),
+		};
 	}
 
 	/**
@@ -114,15 +120,17 @@ export class S3BaseService {
 	}
 
 	/**
-	 * Upload a new attachment, or pass an existing url through unchanged
+	 * Upload a file sent as base64. `size` is the stored size, so a re-encoded image reports its WebP size.
 	 */
-	public async processAttachment(attachment: AttachmentInput, key: string, folderPath?: S3FolderPath) {
-		if (typeof attachment === 'string') return attachment;
-
+	public async uploadAttachment(attachment: AttachmentUpload, key: string, folderPath?: S3FolderPath) {
 		try {
 			const body = Buffer.from(attachment.buffer.replace(/^data:[^;]+;base64,/, ''), 'base64');
-			const { url } = await this.uploadToS3(`${key}/${normalizeAttachmentName(attachment.name)}`, body, folderPath);
-			return url;
+			const { size, url } = await this.uploadToS3(
+				`${key}/${normalizeAttachmentName(attachment.name)}`,
+				body,
+				folderPath,
+			);
+			return { name: attachment.name.trim(), size, url } satisfies Attachment;
 		} catch (error) {
 			if (error instanceof HttpException) throw error;
 			this.logger.error(`Failed to upload attachment: ${error instanceof Error ? error.stack : String(error)}`);
@@ -130,9 +138,36 @@ export class S3BaseService {
 		}
 	}
 
-	public async processAttachments(attachments: AttachmentInput[], key: string, folderPath?: S3FolderPath) {
+	/**
+	 * Upload a new attachment, or keep one of `current` when its url is sent back. Name and size always come
+	 * from the stored attachment, never the client, so a url that isn't one of `current` is rejected.
+	 */
+	public async processAttachment(
+		attachment: AttachmentInput,
+		key: string,
+		folderPath?: S3FolderPath,
+		current: Attachment[] = [],
+	) {
+		if (typeof attachment !== 'string') return this.uploadAttachment(attachment, key, folderPath);
+
+		const sentKey = s3UrlToKey(attachment);
+		const kept = current.find(({ url }) => s3UrlToKey(url) === sentKey);
+		if (!kept) {
+			throw new BadRequestException('Attachments must be uploaded as files or be one of the current attachments.');
+		}
+		return kept;
+	}
+
+	public async processAttachments(
+		attachments: AttachmentInput[],
+		key: string,
+		folderPath?: S3FolderPath,
+		current: Attachment[] = [],
+	) {
 		return Promise.all(
-			attachments.map(async (attachment, index) => this.processAttachment(attachment, `${key}/${index}`, folderPath)),
+			attachments.map(async (attachment, index) =>
+				this.processAttachment(attachment, `${key}/${index}`, folderPath, current),
+			),
 		);
 	}
 
@@ -141,13 +176,18 @@ export class S3BaseService {
 	 */
 	public async updateAttachments(
 		attachments: AttachmentInput[],
-		oldUrls: string[],
+		current: Attachment[],
 		key: string,
 		folderPath?: S3FolderPath,
 	) {
-		const urls = await this.processAttachments(attachments, key, folderPath);
-		await this.deleteRemovedAttachments(oldUrls, urls, key, folderPath);
-		return urls;
+		const updated = await this.processAttachments(attachments, key, folderPath, current);
+		await this.deleteRemovedAttachments(
+			current.map(({ url }) => url),
+			updated.map(({ url }) => url),
+			key,
+			folderPath,
+		);
+		return updated;
 	}
 
 	/**

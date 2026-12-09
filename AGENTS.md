@@ -249,6 +249,10 @@ Swagger and skipped by `LoggerMiddleware`. Add a check to `HealthController.read
   cached file. Compare/delete attachments by key (`s3UrlToKey`), never by raw URL — the `?v=` differs per upload.
   Keys live under `app/<env>/` (`getS3EnvPrefix`: `production` when `NODE_ENV=production`, else `development`).
   Attachments are capped at 5 MB and must match `S3CommonUploadRegex` (avatars `imageAttachmentUpdateSchema`).
+  Store attachments as `{ name, size, url }` (`mongoAttachmentSchema` in `lib/util/Constants.ts`, `attachmentSchema`
+  in `attachment.dto.ts` for DTOs): `size` is the stored byte size, after WebP re-encoding. Pass the stored list as
+  `current` to `processAttachments` / `updateAttachments`; a url sent back keeps that attachment's stored name and
+  size, and a url that isn't in `current` is a 400. The avatar is the exception: `avatarUrl` is a plain url string.
   Images are always re-encoded to WebP by sharp (jpeg/png/webp input, max 40 MP; HEIC goes through `heic-decode`,
   which checks the same limit before decoding, and the decode still blocks the event loop), so a file it can't decode is
   rejected; anything else is stored with `Content-Disposition: attachment`. A client-sent URL is only kept when

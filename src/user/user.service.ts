@@ -214,6 +214,7 @@ export class UserService extends S3BaseService {
 		if (typeof avatar === 'string' && avatar !== oldUrl && !this.isOwnS3Url(avatar, userId)) {
 			throw new BadRequestException('Avatar must be uploaded as a file or be the current avatar URL.');
 		}
-		return avatar ? this.processAttachment(avatar, userId) : null;
+		if (!avatar) return null;
+		return typeof avatar === 'string' ? avatar : (await this.uploadAttachment(avatar, userId)).url;
 	}
 }
