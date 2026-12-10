@@ -26,3 +26,6 @@ coverage
 .DS_Store
 *.pem
 .claude
+
+#ai
+/plans
